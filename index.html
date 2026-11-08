@@ -379,7 +379,7 @@
     <div class="flex flex-col h-full w-full relative overflow-hidden bg-black">
         
         <!-- HEADER SECTION -->
-        <header class="p-4 border-b border-zinc-900 bg-black z-30 shadow-2xl shrink-0">
+        <header class="p-4 pb-2 border-b border-zinc-900 bg-black z-30 shadow-2xl shrink-0">
             <div class="min-w-0 flex-1">
                 <div class="flex items-center justify-between gap-3">
                     <div class="flex items-center gap-2">
@@ -422,12 +422,17 @@
                         <input type="text" id="searchInput" placeholder="Search zubeen song..." class="w-full bg-zinc-900 border border-zinc-800 rounded-lg pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-yellow-500 text-white font-medium">
                     </div>
                 </div>
+
+                <!-- SLIDABLE CATEGORY BAR -->
+                <div class="mt-3 overflow-x-auto no-scrollbar flex items-center gap-2 pb-1" id="categoryButtonBar">
+                    <!-- Dynamically loaded category buttons will appear here -->
+                </div>
             </div>
         </header>
 
         <section class="p-3 bg-zinc-950/60 border-b border-zinc-900 shrink-0 z-20">
             <div class="flex justify-between items-center text-xs font-bold uppercase tracking-wider text-zinc-400 px-1">
-                <span>Zubeen Song Collection</span>
+                <span id="activeCategoryTitle">Zubeen Song Collection</span>
                 <span id="totalSongsCount" class="bg-yellow-400/10 text-yellow-400 px-2 py-0.5 rounded-full border border-yellow-400/25">Loading...</span>
             </div>
         </section>
@@ -880,8 +885,6 @@
             <div class="text-center px-4 flex-1 min-w-0 mr-6">
                 <span class="text-[10px] font-black tracking-widest text-yellow-400 uppercase block">Now Playing</span>
                 <h3 id="fullPlayerTitle" class="text-sm font-bold truncate text-white">Song Title</h3>
-                <!-- Category Displayed in Full Screen Player Header -->
-                <span id="fullPlayerCategory" class="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block truncate mt-0.5">Category</span>
             </div>
         </div>
 
@@ -897,8 +900,12 @@
                     <span id="visualizerText" class="text-sm font-black text-white tracking-wider uppercase truncate text-center z-10 transition-opacity duration-150">Jay Zubeen Da</span>
                 </div>
                 
-                <div class="w-full aspect-video bg-zinc-900/20 rounded-xl border border-zinc-900 shadow-2xl relative overflow-hidden">
-                    <div id="fullPlayerAnchor" class="w-full h-full"></div>
+                <div class="w-full aspect-video bg-zinc-900/20 rounded-xl border border-zinc-900 shadow-2xl relative overflow-hidden flex flex-col">
+                    <div id="fullPlayerAnchor" class="w-full flex-1"></div>
+                </div>
+                <!-- Category Name Positioned Right Below the Play Frame -->
+                <div class="text-center w-full z-10 px-1">
+                    <span id="fullPlayerCategory" class="inline-block bg-zinc-900/80 border border-zinc-800 text-yellow-400 text-xs font-black uppercase tracking-wider px-3 py-1 rounded-full shadow-md">Category: All</span>
                 </div>
             </div>
 
@@ -967,6 +974,8 @@
 
         let allSongs = [];
         let filteredSongs = [];
+        let allCategories = [];
+        let currentSelectedCategoryKey = '';
         let currentSongIndex = -1;
         let ytPlayer = null;
         let timelineInterval = null;
@@ -1141,44 +1150,113 @@
             return (match && match[2].length === 11) ? match[2] : '';
         }
 
-        function extractSongs(obj) {
-            let songsList = [];
-            function recurse(current) {
-                if (!current || typeof current !== 'object') return;
-                if (current.url || current.videoUrl || current.link || current.songUrl) {
-                    songsList.push({
-                        title: current.title || current.name || current.songName || 'Zubeen Song',
-                        url: current.url || current.videoUrl || current.link || current.songUrl,
-                        categoryName: current.categoryName || current.category || 'Zubeen Garg'
-                    });
-                    return;
-                }
-                Object.keys(current).forEach(key => recurse(current[key]));
-            }
-            recurse(obj);
-            return songsList;
+        /* LOAD CATEGORIES FROM FIREBASE */
+        function loadCategories() {
+            database.ref('categories').on('value', (snapshot) => {
+                allCategories = [];
+                snapshot.forEach((child) => {
+                    const val = child.val() || {};
+                    if(val.name) {
+                        allCategories.push({
+                            key: child.key,
+                            name: val.name
+                        });
+                    }
+                });
+                renderCategoryBar();
+            });
+        }
+
+        /* RENDER SLIDABLE CATEGORY BAR */
+        function renderCategoryBar() {
+            const bar = document.getElementById('categoryButtonBar');
+            if(!bar) return;
+            bar.innerHTML = '';
+
+            const allBtn = document.createElement('button');
+            allBtn.className = `px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all border ${currentSelectedCategoryKey === '' ? 'bg-yellow-400 text-black border-yellow-400 shadow-md' : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'}`;
+            allBtn.innerHTML = '<i class="fas fa-music mr-1"></i> All Songs';
+            allBtn.onclick = () => filterByCategory('', 'Zubeen Song Collection');
+            bar.appendChild(allBtn);
+
+            allCategories.forEach(cat => {
+                const btn = document.createElement('button');
+                const isSelected = (currentSelectedCategoryKey === cat.key);
+                btn.className = `px-3 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all border ${isSelected ? 'bg-yellow-400 text-black border-yellow-400 shadow-md' : 'bg-zinc-900 text-zinc-300 border-zinc-800 hover:border-zinc-700'}`;
+                btn.innerHTML = `<i class="fas fa-folder mr-1"></i> ${cat.name}`;
+                btn.onclick = () => filterByCategory(cat.key, cat.name);
+                bar.appendChild(btn);
+            });
+        }
+
+        function filterByCategory(catKey, catName) {
+            currentSelectedCategoryKey = catKey;
+            const titleElem = document.getElementById('activeCategoryTitle');
+            if(titleElem) titleElem.innerText = catName;
+
+            renderCategoryBar();
+            applyFilters();
         }
 
         const fallbackSongs = [
-            { title: "Mayabini Radio Version - Zubeen Garg", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", categoryName: "Zubeen Hits" },
-            { title: "Ya Ali - Zubeen Garg Classic", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", categoryName: "Bollywood" },
-            { title: "Mon Mohoini - Zubeen Da Hits", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", categoryName: "Romantic" }
+            { title: "Mayabini Radio Version - Zubeen Garg", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", categoryId: "", categoryName: "Zubeen Hits" },
+            { title: "Ya Ali - Zubeen Garg Classic", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", categoryId: "", categoryName: "Bollywood" },
+            { title: "Mon Mohoini - Zubeen Da Hits", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", categoryId: "", categoryName: "Romantic" }
         ];
 
         function loadSongsFromDatabase() {
-            database.ref('/').on('value', (snapshot) => {
+            database.ref('songs').on('value', (snapshot) => {
                 const data = snapshot.val();
-                let fetched = extractSongs(data);
+                let fetched = [];
+                if (data) {
+                    Object.keys(data).forEach(key => {
+                        const item = data[key];
+                        if (item && (item.url || item.title)) {
+                            fetched.push({
+                                title: item.title || 'Zubeen Song',
+                                url: item.url || '',
+                                categoryId: item.categoryId || '',
+                                categoryName: item.categoryName || 'Zubeen Garg'
+                            });
+                        }
+                    });
+                }
                 allSongs = (fetched && fetched.length > 0) ? fetched : fallbackSongs;
-                filteredSongs = [...allSongs];
-                const countElem = document.getElementById('totalSongsCount');
-                if(countElem) countElem.innerText = `${allSongs.length} Tracks`;
-                renderSongsList();
+                applyFilters();
             }, (error) => {
                 allSongs = fallbackSongs;
-                filteredSongs = [...allSongs];
-                renderSongsList();
+                applyFilters();
             });
+        }
+
+        function applyFilters() {
+            const searchInput = document.getElementById('searchInput');
+            const query = searchInput ? searchInput.value.trim().toLowerCase() : '';
+
+            let list = [...allSongs];
+
+            if (currentSelectedCategoryKey !== '') {
+                list = list.filter(song => song.categoryId === currentSelectedCategoryKey);
+            }
+
+            if (query !== '') {
+                const matched = [];
+                const unmatched = [];
+                list.forEach(song => {
+                    if (song.title.toLowerCase().includes(query)) {
+                        matched.push(song);
+                    } else {
+                        unmatched.push(song);
+                    }
+                });
+                filteredSongs = [...matched, ...unmatched];
+            } else {
+                filteredSongs = list;
+            }
+
+            const countElem = document.getElementById('totalSongsCount');
+            if(countElem) countElem.innerText = `${filteredSongs.length} Tracks`;
+            renderSongsList();
         }
 
         /* 1. SEARCH BOX SYSTEM (Matched Song Brings to Top) */
@@ -1186,23 +1264,8 @@
             const searchInput = document.getElementById('searchInput');
             if(!searchInput) return;
 
-            searchInput.addEventListener('input', (e) => {
-                const query = e.target.value.trim().toLowerCase();
-                if(!query) {
-                    filteredSongs = [...allSongs];
-                } else {
-                    const matched = [];
-                    const unmatched = [];
-                    allSongs.forEach(song => {
-                        if(song.title.toLowerCase().includes(query)) {
-                            matched.push(song);
-                        } else {
-                            unmatched.push(song);
-                        }
-                    });
-                    filteredSongs = [...matched, ...unmatched];
-                }
-                renderSongsList();
+            searchInput.addEventListener('input', () => {
+                applyFilters();
             });
         }
 
@@ -1211,6 +1274,12 @@
             const container = document.getElementById('songsContainer');
             if(!container) return;
             container.innerHTML = '';
+            
+            if(filteredSongs.length === 0) {
+                container.innerHTML = '<div class="col-span-2 text-center text-zinc-500 py-10 text-xs font-bold">No songs found in this category 🎵</div>';
+                return;
+            }
+
             const fragment = document.createDocumentFragment();
             
             filteredSongs.forEach((song) => {
@@ -1296,10 +1365,16 @@
             const fTitle = document.getElementById('fullPlayerTitle');
             const mTitle = document.getElementById('miniPlayerTitle');
             const fCat = document.getElementById('fullPlayerCategory');
-            
+
             if(fTitle) fTitle.innerText = song.title;
             if(mTitle) mTitle.innerText = song.title;
-            if(fCat) fCat.innerText = song.categoryName ? song.categoryName : 'Zubeen Garg';
+            
+            let displayCatName = song.categoryName || 'Zubeen Garg';
+            if(song.categoryId) {
+                const foundCat = allCategories.find(c => c.key === song.categoryId);
+                if(foundCat) displayCatName = foundCat.name;
+            }
+            if(fCat) fCat.innerText = `Category: ${displayCatName}`;
             
             const miniPly = document.getElementById('miniPlayer');
             if(miniPly) {
@@ -1363,7 +1438,7 @@
                 animateWave(true);
             } else {
                 if(fIcon) fIcon.className = "fas fa-play pl-1";
-                if(mIcon) mIcon.className = "fas fa-play pl-0.5";
+                if(mIcon) fIcon.className = "fas fa-play pl-0.5";
                 clearInterval(timelineInterval);
                 runDynamicDiscoEngine(false);
                 animateWave(false);
@@ -1382,17 +1457,19 @@
         }
 
         function playNext() {
-            if (allSongs.length === 0) return;
-            let nextIndex = currentSongIndex + 1;
-            if (nextIndex >= allSongs.length) nextIndex = 0;
-            playSong(nextIndex);
+            if (filteredSongs.length === 0) return;
+            let currentFilteredIdx = filteredSongs.indexOf(allSongs[currentSongIndex]);
+            let nextFilteredIdx = currentFilteredIdx + 1;
+            if (nextFilteredIdx >= filteredSongs.length) nextFilteredIdx = 0;
+            playSong(allSongs.indexOf(filteredSongs[nextFilteredIdx]));
         }
 
         function playPrevious() {
-            if (allSongs.length === 0) return;
-            let prevIndex = currentSongIndex - 1;
-            if (prevIndex < 0) prevIndex = allSongs.length - 1;
-            playSong(prevIndex);
+            if (filteredSongs.length === 0) return;
+            let currentFilteredIdx = filteredSongs.indexOf(allSongs[currentSongIndex]);
+            let prevFilteredIdx = currentFilteredIdx - 1;
+            if (prevFilteredIdx < 0) prevFilteredIdx = filteredSongs.length - 1;
+            playSong(allSongs.indexOf(filteredSongs[prevFilteredIdx]));
         }
 
         function openFullScreenPlayer() {
@@ -1614,6 +1691,7 @@
 
         window.onload = function() {
             initDeviceFingerprint();
+            loadCategories();
             loadSongsFromDatabase();
             initSearchSystem();
             setupTimelineInteractions();
